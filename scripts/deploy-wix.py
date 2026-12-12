@@ -15,6 +15,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / 'wix-sync.json').read_text(encoding='utf-8'))
 
+def account_headers(token):
+    # These are account-level hosting APIs. Wix requires this context for API-key auth.
+    return {'Authorization': token, 'wix-account-id': CONFIG['accountId']}
+
 def verify(bundle, mode, sha):
     manifest = json.loads((bundle / 'manifest.json').read_text(encoding='utf-8'))
     if manifest['repository'] != 'angie26501-lgtm/yunplan' or manifest['sourceSha'] != sha:
@@ -68,16 +72,19 @@ def deploy(bundle, mode, sha):
     token = result.stdout.decode().strip()
     if not token or '\n' in token:
         raise ValueError('Wix returned an unexpected token format')
-    def request(url, method='GET', data=None, content_type=None):
-        headers = {'Authorization': token}
+    def request(url, method='GET', data=None, content_type=None, phase='request'):
+        headers = account_headers(token)
         if content_type:
             headers['Content-Type'] = content_type
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
-        with urllib.request.urlopen(req, timeout=120) as response:
-            return response.read()
+        try:
+            with urllib.request.urlopen(req, timeout=120) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            raise ValueError(f'Wix {phase}: HTTP {error.code}; response body suppressed') from None
     snapshot_url = f'https://www.wix.com/_api/wixstro-deployments/v1/instant-sites/{site}/download.zip'
     # Any failure stops the deploy. A failed read is never interpreted as an empty site.
-    previous = snapshot_hashes(request(snapshot_url))
+    previous = snapshot_hashes(request(snapshot_url, phase='read current snapshot'))
     extras = sorted(set(previous) - {e['path'] for e in entries})
     if extras:
         raise ValueError('Remote-only files require separate deletion approval; deployment stopped')
@@ -92,8 +99,8 @@ def deploy(bundle, mode, sha):
         body.extend(b'\r\n')
     body.extend(f'--{boundary}--\r\n'.encode())
     url = f'https://www.wixapis.com/headless-business-setup/v1/headless-business/{site}/drop?campaign=mcp&agent=github/actions/unknown'
-    response = json.loads(request(url, 'POST', bytes(body), 'multipart/form-data; boundary=' + boundary))
-    after = snapshot_hashes(request(snapshot_url))
+    response = json.loads(request(url, 'POST', bytes(body), 'multipart/form-data; boundary=' + boundary, phase='publish'))
+    after = snapshot_hashes(request(snapshot_url, phase='verify published snapshot'))
     expected = {e['path']: e['sha256'] for e in entries}
     if after != expected:
         raise ValueError('Published content did not match the artifact; inspect before retrying')

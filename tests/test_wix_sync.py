@@ -16,6 +16,12 @@ deploy = module('deploy_wix', 'deploy-wix.py')
 approval = module('verify_approval', 'verify-wix-approval.py')
 
 class SyncGates(unittest.TestCase):
+    def test_api_key_requests_include_only_account_context(self):
+        headers = deploy.account_headers('test-token')
+        self.assertEqual(headers['wix-account-id'], deploy.CONFIG['accountId'])
+        self.assertNotIn('wix-site-id', headers)
+        self.assertEqual(headers['Authorization'], 'test-token')
+
     def test_both_modes_match_recorded_checksums(self):
         bundle = ROOT / '.build/wix'
         manifest = json.loads((bundle / 'manifest.json').read_text(encoding='utf-8'))
