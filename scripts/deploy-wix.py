@@ -75,7 +75,11 @@ def create_cli_preview(bundle, sha, entries, cli, site):
     (project / 'package.json').write_text(json.dumps({'name': 'yunplan-preview-deploy', 'version': '1.0.0', 'private': True}), encoding='utf-8')
     result = subprocess.run(cli + ['preview'], cwd=project, capture_output=True, timeout=300)
     if result.returncode:
-        raise ValueError('Wix CLI preview failed; credential output suppressed')
+        diagnostic = (result.stdout + result.stderr).decode(errors='replace')
+        diagnostic = diagnostic.replace(os.environ.get('WIX_API_KEY', 'missing-key'), '[REDACTED]')
+        diagnostic = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', diagnostic)
+        diagnostic = re.sub(r'https?://\S+|[A-Za-z0-9_./+~=-]{60,}', '[REDACTED]', diagnostic)
+        raise ValueError('Wix CLI preview failed: ' + diagnostic[-2500:])
     output = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', result.stdout.decode(errors='replace'))
     candidates = re.findall(r'https://[^\s"\'<>`]+', output)
     urls = list(dict.fromkeys(url.rstrip('.,;)') for url in candidates
