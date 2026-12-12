@@ -20,7 +20,7 @@ class SyncGates(unittest.TestCase):
         config = deploy.cli_project_config(ROOT / '.build/wix', 'preview', deploy.CONFIG['preview']['siteId'])
         self.assertEqual(config['appId'], deploy.CONFIG['preview']['appId'])
         self.assertEqual(config['siteId'], deploy.CONFIG['preview']['siteId'])
-        self.assertEqual(config['site']['outputDirectory'], '../preview')
+        self.assertEqual(config['site']['outputDirectory'], './preview')
 
     def test_preview_verification_ignores_only_known_wix_hosting_tag(self):
         source = b'<html><head></head><body>Original</body></html>'

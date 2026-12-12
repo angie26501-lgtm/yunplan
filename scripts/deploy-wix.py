@@ -58,7 +58,7 @@ def snapshot_hashes(data):
 
 def cli_project_config(bundle, mode, site):
     return {'projectType': 'Site', 'appId': CONFIG[mode]['appId'], 'siteId': site,
-            'site': {'outputDirectory': '../' + mode}}
+            'site': {'outputDirectory': './' + mode}}
 
 def preview_content_matches(actual, expected, filename):
     if filename.endswith('.html'):
@@ -69,7 +69,7 @@ def preview_content_matches(actual, expected, filename):
     return actual == expected
 
 def create_cli_preview(bundle, sha, entries, cli, site):
-    project = bundle / 'cli-project'
+    project = bundle
     project.mkdir(exist_ok=True)
     (project / 'wix.config.json').write_text(json.dumps(cli_project_config(bundle, 'preview', site)), encoding='utf-8')
     (project / 'package.json').write_text(json.dumps({'name': 'yunplan-preview-deploy', 'version': '1.0.0', 'private': True}), encoding='utf-8')
