@@ -42,7 +42,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.WIX_PREVIEW_ENABLED == 'true'
     environment:
       name: wix-preview
-      url: https://headless-btkaduivsnu-angie26501-140a.wix-site-host.com
+      url: ${{ steps.preview.outputs.url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -55,7 +55,8 @@ jobs:
         with:
           name: wix-site-${{ github.sha }}
           path: .build/wix/
-      - name: Publish and verify preview
+      - name: Create and verify Wix preview
+        id: preview
         env:
           WIX_API_KEY: ${{ secrets.WIX_API_KEY }}
         run: python3 scripts/deploy-wix.py preview "$GITHUB_SHA"

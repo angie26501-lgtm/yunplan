@@ -16,6 +16,18 @@ deploy = module('deploy_wix', 'deploy-wix.py')
 approval = module('verify_approval', 'verify-wix-approval.py')
 
 class SyncGates(unittest.TestCase):
+    def test_cli_preview_targets_existing_preview_site_and_output_only(self):
+        config = deploy.cli_project_config(ROOT / '.build/wix', 'preview', deploy.CONFIG['preview']['siteId'])
+        self.assertEqual(config['appId'], deploy.CONFIG['preview']['appId'])
+        self.assertEqual(config['siteId'], deploy.CONFIG['preview']['siteId'])
+        self.assertEqual(config['site']['outputDirectory'], '../preview')
+
+    def test_preview_verification_ignores_only_known_wix_hosting_tag(self):
+        source = b'<html><head></head><body>Original</body></html>'
+        hosted = b'<html><head></head><body>Original</body></html><script id="wix-site-script" src="hosting.js"></script>'
+        self.assertTrue(deploy.preview_content_matches(hosted, source, 'index.html'))
+        self.assertFalse(deploy.preview_content_matches(hosted.replace(b'Original', b'Changed'), source, 'index.html'))
+
     def test_api_key_requests_include_only_account_context(self):
         headers = deploy.account_headers('test-token')
         self.assertEqual(headers['wix-account-id'], deploy.CONFIG['accountId'])

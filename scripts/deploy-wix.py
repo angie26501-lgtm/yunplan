@@ -9,8 +9,10 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 import uuid
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / 'wix-sync.json').read_text(encoding='utf-8'))
@@ -54,6 +56,58 @@ def snapshot_hashes(data):
             result[info.filename] = hashlib.sha256(archive.read(info)).hexdigest()
         return result
 
+def cli_project_config(bundle, mode, site):
+    return {'projectType': 'Site', 'appId': CONFIG[mode]['appId'], 'siteId': site,
+            'site': {'outputDirectory': '../' + mode}}
+
+def preview_content_matches(actual, expected, filename):
+    if filename.endswith('.html'):
+        # Wix documents this generated hosting tag; it is not part of the user's source.
+        pattern = r'<script\b[^>]*\bid=["\']wix-site-script["\'][^>]*>[\s\S]*?</script>'
+        actual = re.sub(pattern, '', actual.decode('utf-8'), flags=re.I).strip()
+        return actual == expected.decode('utf-8').strip()
+    return actual == expected
+
+def create_cli_preview(bundle, sha, entries, cli, site):
+    project = bundle / 'cli-project'
+    project.mkdir(exist_ok=True)
+    (project / 'wix.config.json').write_text(json.dumps(cli_project_config(bundle, 'preview', site)), encoding='utf-8')
+    (project / 'package.json').write_text(json.dumps({'name': 'yunplan-preview-deploy', 'version': '1.0.0', 'private': True}), encoding='utf-8')
+    result = subprocess.run(cli + ['preview'], cwd=project, capture_output=True, timeout=300)
+    if result.returncode:
+        raise ValueError('Wix CLI preview failed; credential output suppressed')
+    output = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', result.stdout.decode(errors='replace'))
+    candidates = re.findall(r'https://[^\s"\'<>`]+', output)
+    urls = list(dict.fromkeys(url.rstrip('.,;)') for url in candidates
+                             if urlsplit(url.rstrip('.,;)')).hostname
+                             and urlsplit(url.rstrip('.,;)')).hostname.endswith('.wix-site-host.com')
+                             and url.rstrip('.,;)').rstrip('/') != CONFIG['preview']['url'].rstrip('/')))
+    if len(urls) != 1:
+        hosts = sorted({urlsplit(url).hostname or '' for url in candidates})
+        raise ValueError('CLI preview URL not uniquely identified; returned hostnames: ' + ', '.join(hosts))
+    url = urls[0]
+    def verify_entry(entry):
+        target = urljoin(url.rstrip('/') + '/', quote(entry['path'], safe='/'))
+        parsed, original = urlsplit(target), urlsplit(url)
+        target = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, original.query, ''))
+        with urllib.request.urlopen(target, timeout=45) as response:
+            data = response.read()
+        if not preview_content_matches(data, (bundle / 'preview' / entry['path']).read_bytes(), entry['path']):
+            raise ValueError('Preview content mismatch: ' + entry['path'])
+        return entry['path']
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        verified = list(pool.map(verify_entry, entries))
+    receipt = {'repository': 'angie26501-lgtm/yunplan', 'sourceSha': sha, 'mode': 'preview',
+               'siteId': site, 'siteUrl': url, 'verifiedFiles': len(verified), 'published': False}
+    (bundle / 'preview-receipt.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
+    if os.environ.get('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output_file:
+            output_file.write('url=' + url + '\n')
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+            summary.write(f'## Wix 預覽已建立\n\n[檢查此版本]({url})\n\nGitHub 版本：`{sha}`\n\n已驗證 {len(verified)} 個檔案。這是獨立預覽，尚未正式發布。\n')
+    print(json.dumps(receipt))
+
 def deploy(bundle, mode, sha):
     entries = verify(bundle, mode, sha)
     site = CONFIG[mode]['siteId']
@@ -66,6 +120,9 @@ def deploy(bundle, mode, sha):
     login = subprocess.run(cli + ['login', '--api-key', key], capture_output=True, timeout=120)
     if login.returncode:
         raise ValueError('Wix CI login failed; credential output suppressed')
+    if mode == 'preview':
+        create_cli_preview(bundle, sha, entries, cli, site)
+        return
     result = subprocess.run(cli + ['token'], capture_output=True, timeout=60)
     if result.returncode:
         raise ValueError('Wix token retrieval failed; output suppressed')
