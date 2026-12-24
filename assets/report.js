@@ -1,7 +1,7 @@
 /* ============================================================
    yunplan.tw 回報系統
    使用方式：在每頁 </body> 前加入
-   <script src="/assets/report.js"></script>
+   <script src="/yunplan/assets/report.js"></script>
    ============================================================ */
 (function () {
   'use strict';
@@ -159,7 +159,7 @@
         '<span class="yp-lb">資料來源網址（選填）</span>' +
         '<input id="ypSource" type="url" inputmode="url" placeholder="例如：政府公告或服務單位網頁">' +
         '<label class="yp-check"><input id="ypPublish" type="checkbox"><span>同意查核後，以匿名方式整理刊登在網站的「讀者補充」。</span></label>' +
-        '<div class="yp-page">這一頁：' + location.pathname + '</div>' +
+        '<div class="yp-page">這一頁：' + location.pathname.replace(/^\/yunplan\//, '/') + '</div>' +
         '<div class="yp-btns">' +
           '<button type="button" class="yp-btn yp-cancel" id="ypNo">取消</button>' +
           '<button type="button" class="yp-btn yp-send" id="ypGo" disabled>送出</button>' +
@@ -273,7 +273,7 @@
   function close() { mask.classList.remove('on'); }
 
   function addInlineInvite() {
-    if (location.pathname === '/' || location.pathname.indexOf('/tools/') === 0) return;
+    if (location.pathname.replace(/^\/yunplan\//, '/') === '/' || location.pathname.replace(/^\/yunplan\//, '/').indexOf('/tools/') === 0) return;
     var footer = document.querySelector('footer');
     if (!footer || document.querySelector('.yp-inline')) return;
     var wrap = el('section', 'yp-inline');
@@ -298,7 +298,7 @@
 
   function renderReaderNotes() {
     var all = window.YP_APPROVED_NOTES || {};
-    var notes = all[location.pathname] || [];
+    var notes = all[location.pathname.replace(/^\/yunplan\//, '/')] || [];
     if (!notes.length) return;
     var invite = document.querySelector('.yp-inline');
     var footer = document.querySelector('footer');
